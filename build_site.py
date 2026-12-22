@@ -401,6 +401,42 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
     </ul>
     <p style="font-size:14.5px;margin:0"><strong>→ だから論文（第4章）は：</strong> 単純な掛け算（<code>R × a</code>）の代わりに、<strong>2 乗や色同士の掛け算（R², G², B², RG, RB, GB）を含む曲がった計算式（3×9 多項式）</strong> を使い、RAW 画像がなくても完成済み sRGB の上から実カメラそっくりの WB 誤差を近似できるようにしたのです。</p>
   </div>
+
+  <div class="grid3" style="margin-top:16px">
+    <div class="cbox teal">
+      <h3>そもそも ISP とは？</h3>
+      <p style="font-size:14px">センサーが測った「生データ（RAW：暗くて緑っぽくモザイク状の電気信号）」を、人間が見て綺麗な「カラー写真（sRGB）」へ現像する <b>カメラ内蔵の料理人（専用チップ）</b>。デモザイク → ノイズ除去 → AWB → 色変換（CCM）→ トーンカーブ＋ガンマ＋0〜255 圧縮を一瞬で行う。</p>
+    </div>
+    <div class="cbox">
+      <h3>なぜ WB が必要なのか？</h3>
+      <p style="font-size:14px">カメラに届く色は <code>物体の本当の色 × 照明の光の色</code>。電球は強いオレンジ、日陰は強い青なので、白い紙でも電球下では物理的にオレンジ色に反射する。人間の脳は自動で割り算できる（色恒常性）が、センサーは正直すぎるため、照明の色を割り算して白を白に戻す <b>WB</b> が必須になる。</p>
+    </div>
+    <div class="cbox red">
+      <h3>なぜ AWB は間違うのか？</h3>
+      <p style="font-size:14px"><code>写った色 ＝ 物体の色 × 照明の色</code> という「掛け算の答え」だけを見て元の 2 つを当てる問題（不良設定問題）だから。画面がオレンジ色のとき、「白い壁 × オレンジ電球」か「オレンジの壁 × 白い太陽光」かを原理的に区別できず、経験則が外れると一気に色被りする。</p>
+    </div>
+  </div>
+
+  <div class="card" id="gray-world">
+    <h3>Gray-World 仮説（Buchsbaum, 1980）とは？ — RGB 数式と「単色背景動画」で暴走する証明</h3>
+    <p style="font-size:14.5px">論文の第5章（Figure 6）でも比較対象として登場する <strong>Gray-World（グレーワールド）仮説</strong> は、最も古典的な自動ホワイトバランス手法です。「<strong>自然な写真に含まれる様々な物体の色を画面全体で平均すると、だいたい無彩色のグレー（R = G = B）になるはず</strong>」という仮定を置きます。</p>
+    <div class="mathbox">
+      【1. 観測モデル（各画素 (x, y)・各チャンネル c ∈ {{R, G, B}}）】<br>
+      &nbsp;&nbsp;I_c(x, y) = ρ_c(x, y) · L_c &nbsp;&nbsp;（ρ_c：物体の反射率、L_c：照明光の色）<br><br>
+      【2. 画面全体の平均（Gray-World 仮定：平均反射率 mean(ρ_R) ≈ mean(ρ_G) ≈ mean(ρ_B) ≈ k）】<br>
+      &nbsp;&nbsp;μ_R = (1/N) Σ I_R(x, y) ≈ k · L_R , &nbsp;&nbsp;μ_G = (1/N) Σ I_G(x, y) ≈ k · L_G , &nbsp;&nbsp;μ_B = (1/N) Σ I_B(x, y) ≈ k · L_B<br><br>
+      【3. ゲイン算出と対角スケーリング補正（目標グレー μ_gray = (μ_R + μ_G + μ_B) / 3）】<br>
+      &nbsp;&nbsp;g_R = μ_gray / μ_R , &nbsp;&nbsp;g_G = μ_gray / μ_G , &nbsp;&nbsp;g_B = μ_gray / μ_B<br>
+      &nbsp;&nbsp;[ R', G', B' ]ᵀ = diag(g_R, g_G, g_B) · [ R, G, B ]ᵀ = [ g_R·R, &nbsp;g_G·G, &nbsp;g_B·B ]ᵀ
+    </div>
+    <p style="font-size:14.5px"><strong>数値例（なぜ緑の芝生・単色テーブル・ベルトコンベアの動画で暴走するか）：</strong><br>
+    白い太陽光（<code>L = [1, 1, 1]</code>）の下で、画面の大部分を <strong>緑色の背景</strong> が占め、画面平均が <code>(μ_R, μ_G, μ_B) = (70, 140, 70)</code> になったとします。このとき <code>μ_gray = (70 + 140 + 70) / 3 = 93.3</code> となり、Gray-World は <code>g_R = 1.33, g_G = 0.67, g_B = 1.33</code> と計算してしまいます。</p>
+    <ul style="font-size:14.5px;margin-bottom:0">
+      <li><b>誤補正の結果：</b> 本来は補正不要（<code>[1, 1, 1]</code>）なのに、白い物体 <code>(200, 200, 200)</code> が <code>(255, 134, 255)</code> の <b>鮮やかなマゼンタ（ピンク紫）</b> に化けてしまう。</li>
+      <li><b>動画特有の「色揺れ（WB ドリフト）」：</b> 単色テーブルや芝生の上で人の手・ボール・小物・製品が出入りするたびに画面平均 <code>(μ_R, μ_G, μ_B)</code> が毎秒変わり、AWB が色温度をフラフラ動かし続ける。結果、同じ照明下でもフレームごとに色被りが変わり、色手がかりを使う物体分類・検出 AI が誤認識を起こす。</li>
+      <li><b>sRGB 後処理でも失敗する理由：</b> 論文の Figure 6 の通り、この 3×3 対角行列 <code>diag(g_R, g_G, g_B)</code> をすでに ISP 非線形処理が焼き付いた sRGB 画像に掛けても、CCM 混色やトーンカーブ・白飛びクリップを戻せないため、DNN の誤分類は解消されない。</li>
+    </ul>
+  </div>
 </section>
 
 <section id="sim">
