@@ -292,8 +292,8 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
     </div>
     <div class="hero-links">
       <a class="btn primary" href="#chapters">第1章〜第6章 章別ガイド</a>
+      <a class="btn" href="#feynman">超入門：用語をかみ砕く</a>
       <a class="btn" href="#sim">WB 誤差シミュレータ</a>
-      <a class="btn" href="#isp">カメラ ISP 図解</a>
       <a class="btn" href="#tables">Table 1〜5 全数値</a>
       <a class="btn" href="#practice">実務チェックリスト</a>
     </div>
@@ -354,6 +354,52 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
 
       <text x="430" y="196" text-anchor="middle" font-size="12.5" font-weight="700" fill="#dc2626">AWB ミスが「非線形 Photo-finishing（CS / AS 等）＋飽和クリップ」を通過するため、sRGB 上では線形スケーリングで再現も逆変換もできない！</text>
     </svg>
+  </div>
+</section>
+
+<section id="feynman">
+  <h2><span class="no">02.5</span>超入門（ファインマン・テクニック）：上の赤文字を日常の例えでかみ砕く</h2>
+  <div class="callout">
+    <strong>一言でいうと：</strong> 「<strong>焼く前のハンバーグのタネに塩を入れすぎた失敗</strong>は、<strong>焼き上がったハンバーグの上から水を掛けても元に戻せない</strong>（し、後から塩を振りかけても同じ味にならない）」という話です。
+  </div>
+  <p>カメラは写真を撮るとき、<strong>①光の計測（RAW）→ ②ホワイトバランス（AWB）→ ③見栄えよく加工して焼く（非線形トーンカーブ＋ガンマ＋飽和クリップ）→ ④完成写真（sRGB）</strong> の順で処理します。②で起きたミスが ③の「一度通ると元に戻せない曲がった加工」を全部通ってから ④ になるため、完成した sRGB 写真に単純な掛け算（線形スケーリング）をしても、再現も逆変換もできません。</p>
+
+  <div class="grid3">
+    <div class="cbox">
+      <h3>① 線形スケーリング（線形色調補正）</h3>
+      <p style="font-size:14px"><b>意味：</b>画像全体の色に、ただ一定の数を掛けるだけの処理（例：赤を全部 1.5 倍）。<br><b>例え：</b>ラジカセの音量ツマミ。暗い赤も明るい赤も一律 1.5 倍になり、グラフが一直線（線形）。標準の <code>ColorJitter</code> や Gray-World はこれに近い。</p>
+    </div>
+    <div class="cbox red">
+      <h3>② AWB（自動ホワイトバランス）ミス</h3>
+      <p style="font-size:14px"><b>意味：</b>カメラが照明の色を勘違いし、赤・緑・青に掛ける倍率（ゲイン）を間違えること。<br><b>例え：</b>白い紙を撮ったのに「青い光だ！」と誤解して赤を強く・青を弱く掛け、紙がオレンジ色に染まるミス。</p>
+    </div>
+    <div class="cbox warm">
+      <h3>③ 非線形トーンカーブ</h3>
+      <p style="font-size:14px"><b>意味：</b>写真をクッキリ鮮やかに見せるため、明るさごとに倍率を変える加工（グラフが S 字に曲がる＝非線形）。<br><b>例え：</b>コントラストを強める写真フィルター。暗い影と明るい空で色の変わり方がバラバラになる。</p>
+    </div>
+    <div class="cbox warm">
+      <h3>④ ガンマ補正（sRGB 曲線）</h3>
+      <p style="font-size:14px"><b>意味：</b>人間の目は暗い違いに敏感・明るい違いに鈍感なので、暗い側を伸ばし明るい側を縮めて記録するカーブ（約 x<sup>1/2.2</sup>）。<br><b>例え：</b>お小遣い 100 円→200 円は大きく感じるが 100 万円→100 万 100 円は気づかないのと同じ感覚圧縮。</p>
+    </div>
+    <div class="cbox red">
+      <h3>⑤ 飽和クリップ（白飛び・黒潰れ）</h3>
+      <p style="font-size:14px"><b>意味：</b>8bit 画像は 0〜255 までしか記録できず、255 を超えた値を全部「255」で切り捨てること。<br><b>例え：</b>上限 100kg の体重計。120kg も 160kg も両方「100kg」と記録され、後から割っても二度と元の違いに戻せない。</p>
+    </div>
+    <div class="cbox teal">
+      <h3>⑥ 最終 sRGB 画像</h3>
+      <p style="font-size:14px"><b>意味：</b>③トーンカーブ＋④ガンマ＋⑤飽和クリップがすべて焼き付け終わった後の完成画像（JPEG / PNG）。<br><b>現実：</b>ImageNet など AI が普段学習・推論しているのは全部この焼き上がり後の画像。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>たった 2 つの数字で体感する「なぜ再現も逆変換もできないか」</h3>
+    <p style="font-size:14.5px">同じ写真の中に、<strong>暗い赤（光量 0.2）</strong> と <strong>明るい赤（光量 0.8）</strong> の 2 点があり、カメラが AWB ミスで <strong>「赤を 2 倍」</strong> にしてしまったとします。</p>
+    <ul style="font-size:14.5px;margin-bottom:8px">
+      <li><b>本物のカメラ内部（②ミス → ⑤クリップ → ④ガンマ）：</b> 暗い赤は <code>0.2 × 2 = 0.4</code> → ガンマ <code>0.4^(1/2.2) ≈ 0.66</code>（値 168）。明るい赤は <code>0.8 × 2 = 1.6</code> → <b>上限 1.0 でクリップ（白飛び！）</b> → ガンマ <code>1.00</code>（値 255）。さらに CCM で赤のミスが緑・青にも混ざり、S 字カーブで中間調も曲がります。</li>
+      <li><b>なぜ「逆変換（割り算）」で戻せないか：</b> 255 に張り付いた明るい赤を後から <code>÷2</code> しても <code>128</code> のベタ塗りになるだけ。元々 0.6 だった場所も 0.8 だった場所も全部 255 に潰れているため、元の階調は永遠に戻りません。</li>
+      <li><b>なぜ「線形スケーリング（単純な掛け算）」で再現できないか：</b> 正しく撮れた sRGB 画像（すでにガンマ適用済みの 0.48 と 0.90）へ単純に定数倍しても、S 字カーブの曲がり・CCM のチャンネル混ざり・暗部と明部でズレ比率が変わる現象が再現できず、実カメラとは別物の不自然な色になります。</li>
+    </ul>
+    <p style="font-size:14.5px;margin:0"><strong>→ だから論文（第4章）は：</strong> 単純な掛け算（<code>R × a</code>）の代わりに、<strong>2 乗や色同士の掛け算（R², G², B², RG, RB, GB）を含む曲がった計算式（3×9 多項式）</strong> を使い、RAW 画像がなくても完成済み sRGB の上から実カメラそっくりの WB 誤差を近似できるようにしたのです。</p>
   </div>
 </section>
 
