@@ -13,6 +13,9 @@
 <meta property="og:url" content="https://researchnote.org/wb-fool-dl/">
 <meta property="og:image" content="https://researchnote.org/wb-fool-dl/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "What Else Can Fool Deep Learning? 第1章〜第6章 徹底解説｜WB誤差がDNNを騙す仕組みと3×9多項式拡張（ICCV 2019）", "description": "Mahmoud Afifi & Michael S. Brown（ICCV 2019 / arXiv:1912.06960）『What Else Can Fool Deep Learning?』を第1章〜第6章・全サブセクション（4.1〜4.5, 5.1〜5.4）・Table 1〜5の実数値まで完全解説。カメラISP非線形WB誤差のインタラクティブ体験付き。", "url": "https://researchnote.org/wb-fool-dl/", "inLanguage": "ja", "datePublished": "2026-12-22", "dateModified": "2026-12-22", "author": {"@type": "Person", "name": "Hikaru Miyashita", "alternateName": "宮下 晃", "url": "https://researchnote.org/about/"}, "about": [{"@type": "Thing", "name": "Color Constancy"}, {"@type": "Thing", "name": "White Balance"}, {"@type": "Thing", "name": "Deep Learning Robustness"}, {"@type": "Thing", "name": "Computer Vision"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "なぜホワイトバランス（色恒常性）のミスだけでディープラーニングの精度が落ちるのですか？", "acceptedAnswer": {"@type": "Answer", "text": "ImageNet や ADE20K のような Web 収集データセットは「強く色被りした写真を人間が捨てる」せいで正しく WB 補正された画像に偏っています。実カメラの AWB が外れると、RAW の誤ゲインが ISP の非線形トーンカーブやガンマを通過して sRGB 全体に強い色被りと階調歪みが生じ、学習分布から外れた入力が untargeted adversarial attack のように DNN を誤分類させます（ImageNet 6 モデルで一律 10〜11% 低下）。"}}, {"@type": "Question", "name": "PyTorch の標準的な ColorJitter（RGB / HSV 拡張）では不十分なのですか？", "acceptedAnswer": {"@type": "Answer", "text": "はい。論文の Figure 2 と Table 3〜5 が明確に示している通り、RGB/HSV Jittering は「緑の肌」「紫の草」など非現実的な色を生む一方、実カメラ ISP の非線形 WB 歪みを再現できません。特に ADE20K の SegNet 実験（Table 4）では、HSV/RGB 拡張を入れると誤 WB 下の画素精度がベースラインより逆に −2.1%〜−2.3% 悪化したのに対し、提案の WB 拡張は +2.4% 改善しました。"}}, {"@type": "Question", "name": "論文の WB エミュレータは具体的にどんな数式とアルゴリズムで動いていますか？", "acceptedAnswer": {"@type": "Answer", "text": "第4章の通り、1,797 枚の基準 sRGB と各 10 枚の誤 WB 現像ペア（計 17,970 枚）から、9 次元多項式カーネル φ([R,G,B]ᵀ) = [R, G, B, RG, RB, GB, R², G², B²]ᵀ に対する 3×9 変換行列を事前計算しておきます。実行時は入力画像の RGB-uv 色ヒストグラムを PCA 55 次元へ圧縮して近傍 k=25 枚を L2 検索し、RBF 重み（σ=0.25）で 25 個の行列を合成して適用します。"}}, {"@type": "Question", "name": "Cat-1（合成テスト）は自作エミュレータで評価していてズルでは？という批判に論文はどう答えていますか？", "acceptedAnswer": {"@type": "Answer", "text": "著者自身も第5章でその懸念を率直に認めたうえで、完全に独立した Cat-2 テストセット（HDR+・MIT-Adobe FiveK・Raise から集めた本物の RAW 画像 518 枚を Adobe Camera Raw の実 ISP で現像した 15,098 枚）を構築して検証しました。Table 5 の通り、実カメラ現像の Cat-2 でも提案 WB 拡張は SmallNet で +9.2%、AlexNet で +5.4% の改善を達成し、全手法中トップでした。"}}]}</script>
 <style>
@@ -67,7 +70,10 @@ th{font-size:12.5px;color:var(--sub);font-weight:700;background:var(--bg)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.hl td{background:var(--accent-soft);font-weight:700}
 pre.code{background:#161b22;color:#e6edf3;padding:15px 16px;border-radius:10px;overflow-x:auto;font-size:13px;line-height:1.65;margin:12px 0}
-.mathbox{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-family:"SFMono-Regular",Menlo,Consolas,monospace;font-size:13.5px;overflow-x:auto;margin:12px 0}
+.mathbox{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:16px 18px;font-size:15px;overflow-x:auto;margin:14px 0}
+.mathbox .math-lbl{font-size:13px;font-weight:700;color:var(--sub);margin:10px 0 4px}
+.mathbox .math-lbl:first-child{margin-top:0}
+.mathbox .katex-display{margin:.45em 0 .85em;overflow-x:auto;overflow-y:hidden}
 /* Chapter walkthrough */
 .chap-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
 .chap-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--paper);border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:13px}
@@ -134,7 +140,7 @@ dl.faq{margin:0}dl.faq dt{font-weight:700;margin-top:16px}dl.faq dd{margin:4px 0
   <article class="chap-card acc-red" id="ch1"><div class="chap-head"><span class="chap-badge">第1章</span><div><div class="chap-en">1. Introduction</div><h3>問題提起：なぜ「普通の写真の色被り」が DNN を騙すのか</h3></div></div><p class="chap-sum">従来の敵対的攻撃研究が「局所的な微小摂動（local adversarial attacks）」に集中しているのに対し、本論文は日常のカメラ撮影で普通に発生する「大域的な色被り（global color cast）＝計算色恒常性（ホワイトバランス / WB）の誤り」に焦点を当てる。</p><ul class="chap-pts"><li><b>Web データセットの暗黙バイアス（WB-biased datasets）：</b> 人間は強く色被りした失敗写真をアップロード前に捨てるため、Web 収集の既存ベンチマークは「ほぼ正しく WB 補正された画像」ばかりに偏っている。</li><li><b>実運用では避けられない WB ミス：</b> 実際のカメラ現場では AWB が外れる場面が必ず起きる。Figure 1 では、同じ写真でも WB が狂うだけで ResNet が <code>Persian cat → carton</code>、<code>Walker Hound → snorkel</code> と誤分類し、RefineNet のセグメンテーションも崩壊する例を提示。</li><li><b>3 つの貢献：</b> ①分類・セグメンテーションへの WB 誤差の悪影響を定量化、②従来の色拡張（ColorJitter 等）が実カメラ WB 誤差を再現できないことを指摘し、新しい物理ベース WB エミュレーション拡張を提案、③WB-sRGB 前処理 [CVPR 2019] の効果も併せて検証（CIFAR-10 / CIFAR-100 / ADE20K）。</li></ul></article>
 <article class="chap-card acc-accent" id="ch2"><div class="chap-head"><span class="chap-badge">第2章</span><div><div class="chap-en">2. Related Work</div><h3>関連研究の整理：ISP 非線形性・敵対的攻撃・従来拡張・正規化層</h3></div></div><p class="chap-sum">関連研究を 5 つの軸（計算色恒常性・sRGB 後処理 WB 補正・敵対的攻撃・データ拡張・正規化層）で整理し、既存手法がなぜ WB 誤差に無力なのかを明確にする。</p><ul class="chap-pts"><li><b>Computational Color Constancy（計算色恒常性）：</b> カメラ ISP は RAW 画像へ WB を適用した後、色相/彩度操作・全体色変換・局所/大域トーンマッピングなど多数の <b>非線形 photo-finishing 処理</b> をかけて最終 sRGB を生成する（しかもカメラごとに複数スタイルが存在）。</li><li><b>Post-WB Correction in sRGB Images：</b> 非線形処理のせいで、sRGB 画像から WB ミスを直すのは単純な対角行列では不可能。従来は RAW 復元メタデータが必要だったが、著者らの先行研究 <b>WB-sRGB（CVPR 2019）</b> が高次多項式行列で sRGB 上の直接補正を実現。本論文はこれを「補正」から「誤差エミュレーション」へ応用する。</li><li><b>Adversarial Attacks：</b> 誤 WB は悪意ある攻撃ではないが、結果として <b>untargeted adversarial attack（非標的型敵対的攻撃）</b> と同様の急激な誤分類を引き起こす。</li><li><b>Data Augmentation の限界（Figure 2）：</b> 既存の RGB/HSV Jittering・チャンネルスワップ/ドロップは「緑の肌」「紫の草」など非現実的な色を生む一方、実カメラの誤 WB（2850K〜7500K）の見え方を再現できていない。</li><li><b>DNN Normalization Layers（BN / IN / BIN）：</b> Batch-Instance Normalization 等の特徴統計操作はアーキテクチャ変更を要し WB 誤差の検証もない。提案手法は <b>入力画像のみに作用しモデル構造を一切変えない</b>。</li></ul></article>
 <article class="chap-card acc-warm" id="ch3"><div class="chap-head"><span class="chap-badge">第3章</span><div><div class="chap-en">3. Effects of WB Errors on Pre-trained DNNs</div><h3>学習済み DNN への破壊的インパクト（ImageNet 6モデル &amp; ADE20K 2モデル）</h3></div></div><p class="chap-sum">ImageNet 学習済み分類モデル 6 種と ADE20K 学習済みセグメンテーションモデル 2 種に対し、第4章のエミュレータで生成した誤 WB 検証セットを流し、精度低下を実測した章。</p><ul class="chap-pts"><li><b>注意マップ自体が崩壊（Figure 3）：</b> ResNet-50 の中間層（layer 44 ReLU）の活性化を比較すると、同じ画像でも 2850K では <code>bee</code>、7500K では <code>rapeseed（菜の花）</code> へ注目領域と予測が変化。しかも実カメラ現像と本論文の合成 WB で活性化パターンが極めてよく一致する。</li><li><b>画像分類（Table 1・ImageNet 491,010 枚生成）：</b> 検証セットからグレースケール 899 枚を除き、各画像に 5 色温度 × 2 スタイル＝10 通りの WB を生成。<b>AlexNet −11.2%、VGG-16 −10.4%、VGG-19 −10.2%、GoogLeNet −10.7%、ResNet-50 −11.1%、ResNet-101 −10.9%</b> と、世代や深さを問わず <b>全 6 モデルが一律 10〜11% 急落</b>（Figure 4 では猫が 7500K で 3 モデル全員 <code>candle</code> に誤分類）。</li><li><b>セグメンテーション（Table 2・ADE20K 20,000 枚生成）：</b> 検証 2,000 枚 × 10 通りで評価。<b>DilatedNet は IoU −2.3% / 画素精度 −2.4%</b>、<b>RefineNet は IoU −3.1% / 画素精度 −2.6%</b> と、分類よりは緩やかながら明確な劣化を確認。</li></ul></article>
-<article class="chap-card acc-teal" id="ch4"><div class="chap-head"><span class="chap-badge">第4章</span><div><div class="chap-en">4. Proposed Method to Emulate WB Errors (4.1 – 4.5)</div><h3>提案手法：RAW なしで sRGB 上から実カメラ WB 誤差を合成するパイプライン</h3></div></div><p class="chap-sum">既存の Web 画像（sRGB）は元の RAW データを持たないため、カメラ ISP を再実行できない。そこで WB-sRGB（CVPR 2019）のデータ駆動フレームワークを反転し、入力 sRGB の色分布に近い学習例から 3×9 多項式変換行列を動的に合成する 5 ステップを提案する。</p><ul class="chap-pts"><li><b>4.1 Dataset：</b> WB-sRGB データセットから <b>1,797 枚の基準 sRGB 画像</b> を採用。各画像に <b>5 色温度（2850K / 3800K / 5500K / 6500K / 7500K）× 2 ピクチャースタイル（Camera Standard / Adobe Standard）＝10 枚</b>、合計 <b>17,970 枚</b> の実カメラ現像ペアを用意。</li><li><b>4.2 Color Mapping（式 1）：</b> RGB を 9 次元多項式カーネル <code>φ([R,G,B]ᵀ) = [R, G, B, RG, RB, GB, R², G², B²]ᵀ</code> へ写像し、Frobenius ノルム最小化 <code>arg min ||M·φ(I_corr) − I_t||_F</code> で各ペアの <b>3×9 非線形色変換行列 M</b> を事前計算（1 枚あたり 10 行列）。</li><li><b>4.3 Color Feature：</b> 物体内容ではなく「色分布」で類似画像を探すため、各基準画像から <b>RGB-uv 投影色ヒストグラム（m×m×3）</b> を抽出し、<b>PCA で 55 次元ベクトル</b> へ圧縮して保存。</li><li><b>4.4 KNN Retrieval：</b> 新規入力 sRGB 画像 <code>I_in</code> の 55 次元色特徴 <code>v</code> と学習データ間の <b>L2 距離</b> を計算し、色分布が最も近い <b>k = 25 枚</b> とその変換行列群を取得。</li><li><b>4.5 Transformation Matrix（式 2〜4）：</b> 距離に応じた <b>RBF カーネル重み α_j（σ = 0.25）</b> で 25 個の行列を重み付き和 <code>M̂ = Σ α_j M_s^(j)</code> し、<code>Î_t = M̂ · φ(I_in)</code> でリアルな誤 WB 画像を生成。12MP 画像 10 枚生成の計算時間は <b>CPU 7.3 秒 / Titan X GPU 1.0 秒</b>。</li></ul></article>
+<article class="chap-card acc-teal" id="ch4"><div class="chap-head"><span class="chap-badge">第4章</span><div><div class="chap-en">4. Proposed Method to Emulate WB Errors (4.1 – 4.5)</div><h3>提案手法：RAW なしで sRGB 上から実カメラ WB 誤差を合成するパイプライン</h3></div></div><p class="chap-sum">既存の Web 画像（sRGB）は元の RAW データを持たないため、カメラ ISP を再実行できない。そこで WB-sRGB（CVPR 2019）のデータ駆動フレームワークを反転し、入力 sRGB の色分布に近い学習例から 3×9 多項式変換行列を動的に合成する 5 ステップを提案する。</p><ul class="chap-pts"><li><b>4.1 Dataset：</b> WB-sRGB データセットから <b>1,797 枚の基準 sRGB 画像</b> を採用。各画像に <b>5 色温度（2850K / 3800K / 5500K / 6500K / 7500K）× 2 ピクチャースタイル（Camera Standard / Adobe Standard）＝10 枚</b>、合計 <b>17,970 枚</b> の実カメラ現像ペアを用意。</li><li><b>4.2 Color Mapping（式 1）：</b> RGB を 9 次元多項式カーネル \(\phi([R,G,B]^\top) = [R, G, B, RG, RB, GB, R^2, G^2, B^2]^\top\) へ写像し、Frobenius ノルム最小化 \(\arg\min \|M\phi(I_{t_{\text{corr}}}) - I_t\|_F\) で各ペアの <b>3×9 非線形色変換行列 \(M\)</b> を事前計算（1 枚あたり 10 行列）。</li><li><b>4.3 Color Feature：</b> 物体内容ではなく「色分布」で類似画像を探すため、各基準画像から <b>RGB-uv 投影色ヒストグラム（m×m×3）</b> を抽出し、<b>PCA で 55 次元ベクトル</b> へ圧縮して保存。</li><li><b>4.4 KNN Retrieval：</b> 新規入力 sRGB 画像 <code>I_in</code> の 55 次元色特徴 <code>v</code> と学習データ間の <b>L2 距離</b> を計算し、色分布が最も近い <b>k = 25 枚</b> とその変換行列群を取得。</li><li><b>4.5 Transformation Matrix（式 2〜4）：</b> 距離に応じた <b>RBF カーネル重み \(\alpha_j\)（\(\sigma = 0.25\)）</b> で 25 個の行列を重み付き和 \(\hat{M} = \sum_{j=1}^{k} \alpha_j M_s^{(j)}\) し、\(\hat{I}_t = \hat{M}\,\phi(I_{\text{in}})\) でリアルな誤 WB 画像を生成。12MP 画像 10 枚生成の計算時間は <b>CPU 7.3 秒 / Titan X GPU 1.0 秒</b>。</li></ul></article>
 <article class="chap-card acc-accent" id="ch5"><div class="chap-head"><span class="chap-badge">第5章</span><div><div class="chap-en">5. Experiments (5.1 – 5.4)</div><h3>検証実験：3 つの頑健化戦略 × Cat-1（合成WB）・Cat-2（実RAW現像）での完全比較</h3></div></div><p class="chap-sum">①推論時のみ WB-sRGB 補正、②学習＋推論の両方を WB-sRGB 補正、③提案の多項式 WB データ拡張（推論コストゼロ）の 3 戦略を、従来の RGB/HSV Jittering と徹底比較。さらに合成テスト（Cat-1）だけでなく、本物の RAW 画像を Adobe Camera Raw で現像した独立テスト（Cat-2）でも検証した章。</p><ul class="chap-pts"><li><b>なぜ Gray-World 補正ではダメか（Figure 6）：</b> 従来の対角行列ベース WB（Gray-World）を sRGB に適用すると非線形歪みを戻せず AlexNet は犬を <code>sleeping bag / platypus / killer whale</code> 等へ誤分類したまま。一方、非線形多項式を使う WB-sRGB 補正なら <code>Chihuahua / German shepherd / Groenendael</code> へ正しく回復。</li><li><b>5.1–5.2 Setup & Training：</b> k=25。既存拡張は最良パラメータを探索（RGB/HSV とも μ_x=−0.3, μ_s=0.7, σ=0.6）。計算量とミニバッチ回数を完全一致させるため <b>固定イテレーション数（分類 ~29,000 / セグメンテーション ~550,000）</b> で SmallNet（CIFAR-10）、AlexNet（CIFAR-10/100）、SegNet（ADE20K）の 5 条件を学習。</li><li><b>5.3 Results on Cat-1（Table 3・4：合成 WB 100,000 枚 / 20,000 枚）：</b> 誤 WB テストで提案 WB 拡張が全モデル最高（SmallNet CIFAR-10: <b>0.655 → 0.786 [+13.1%]</b>、AlexNet CIFAR-10: <b>0.797 → 0.889 [+9.2%]</b>、CIFAR-100: <b>0.526 → 0.670 [+14.4%]</b>）。ADE20K SegNet でも HSV/RGB 拡張は画素精度を逆に −2.1%〜−2.3% 悪化させたのに対し、提案 WB 拡張は <b>IoU +1.9% / 画素精度 +2.4%</b> と唯一大幅に改善。</li><li><b>5.4 Results on Cat-2（Table 5：実 RAW 518 枚［HDR+ / FiveK / Raise］から Adobe Camera Raw で実 ISP 現像した 15,098 枚）：</b> 自作エミュレータを使わない完全独立の実 ISP テストでも、誤 WB による約 6% の精度低下に対し、<b>SmallNet 0.404 → 0.496（+9.2%）</b>、<b>AlexNet 0.734 → 0.788（+5.4%）</b> と提案 WB 拡張が全手法トップ（かつ標準 AWB 画像でも AlexNet 0.792 → 0.799 と向上）。</li></ul></article>
 <article class="chap-card acc-teal" id="ch6"><div class="chap-head"><span class="chap-badge">第6章</span><div><div class="chap-en">6. Conclusion</div><h3>結論：計算色恒常性誤差への備えを標準データ拡張へ</h3></div></div><p class="chap-sum">計算色恒常性（ホワイトバランス）の誤りが画像分類・セマンティックセグメンテーションに与える深刻な精度劣化を実証し、sRGB 上で実カメラ ISP の WB 誤差を正確にエミュレートするデータ拡張と WB-sRGB 前処理の有効性を総括する。</p><ul class="chap-pts"><li><b>どちらの対策も有効だが、再学習できるなら WB データ拡張が最もクリーン：</b> 推論時の追加前処理なしでエンドツーエンドに高い耐性を獲得でき、通常の正しい WB 画像の精度も落とさない（むしろ改善するケースが多い）。</li><li><b>凍結モデルには WB-sRGB 前処理が効く：</b> モデルの再学習ができない環境でも、推論前に非線形 WB-sRGB 補正を通すだけで実カメラ誤 WB 下の精度を大きく回復できる（Cat-2 AlexNet で 0.734 → 0.772、学習＋推論併用で 0.784）。</li><li><b>今後の展望：</b> 分類・セグメンテーションに限らず、画像データ拡張を用いるあらゆるコンピュータビジョン DNN タスクに本 WB 拡張が有用であると結論づけている。</li></ul></article>
 </section>
@@ -209,7 +215,7 @@ dl.faq{margin:0}dl.faq dt{font-weight:700;margin-top:16px}dl.faq dd{margin:4px 0
     </div>
     <div class="cbox warm">
       <h3>④ ガンマ補正（sRGB 曲線）</h3>
-      <p style="font-size:14px"><b>意味：</b>人間の目は暗い違いに敏感・明るい違いに鈍感なので、暗い側を伸ばし明るい側を縮めて記録するカーブ（約 x<sup>1/2.2</sup>）。<br><b>例え：</b>お小遣い 100 円→200 円は大きく感じるが 100 万円→100 万 100 円は気づかないのと同じ感覚圧縮。</p>
+      <p style="font-size:14px"><b>意味：</b>人間の目は暗い違いに敏感・明るい違いに鈍感なので、暗い側を伸ばし明るい側を縮めて記録するカーブ（約 \(x^{1/2.2}\)）。<br><b>例え：</b>お小遣い 100 円→200 円は大きく感じるが 100 万円→100 万 100 円は気づかないのと同じ感覚圧縮。</p>
     </div>
     <div class="cbox red">
       <h3>⑤ 飽和クリップ（白飛び・黒潰れ）</h3>
@@ -225,7 +231,7 @@ dl.faq{margin:0}dl.faq dt{font-weight:700;margin-top:16px}dl.faq dd{margin:4px 0
     <h3>たった 2 つの数字で体感する「なぜ再現も逆変換もできないか」</h3>
     <p style="font-size:14.5px">同じ写真の中に、<strong>暗い赤（光量 0.2）</strong> と <strong>明るい赤（光量 0.8）</strong> の 2 点があり、カメラが AWB ミスで <strong>「赤を 2 倍」</strong> にしてしまったとします。</p>
     <ul style="font-size:14.5px;margin-bottom:8px">
-      <li><b>本物のカメラ内部（②ミス → ⑤クリップ → ④ガンマ）：</b> 暗い赤は <code>0.2 × 2 = 0.4</code> → ガンマ <code>0.4^(1/2.2) ≈ 0.66</code>（値 168）。明るい赤は <code>0.8 × 2 = 1.6</code> → <b>上限 1.0 でクリップ（白飛び！）</b> → ガンマ <code>1.00</code>（値 255）。さらに CCM で赤のミスが緑・青にも混ざり、S 字カーブで中間調も曲がります。</li>
+      <li><b>本物のカメラ内部（②ミス → ⑤クリップ → ④ガンマ）：</b> 暗い赤は \(0.2 \times 2 = 0.4\) → ガンマ \(0.4^{1/2.2} \approx 0.66\)（値 168）。明るい赤は \(0.8 \times 2 = 1.6\) → <b>上限 1.0 でクリップ（白飛び！）</b> → ガンマ \(1.00\)（値 255）。さらに CCM で赤のミスが緑・青にも混ざり、S 字カーブで中間調も曲がります。</li>
       <li><b>なぜ「逆変換（割り算）」で戻せないか：</b> 255 に張り付いた明るい赤を後から <code>÷2</code> しても <code>128</code> のベタ塗りになるだけ。元々 0.6 だった場所も 0.8 だった場所も全部 255 に潰れているため、元の階調は永遠に戻りません。</li>
       <li><b>なぜ「線形スケーリング（単純な掛け算）」で再現できないか：</b> 正しく撮れた sRGB 画像（すでにガンマ適用済みの 0.48 と 0.90）へ単純に定数倍しても、S 字カーブの曲がり・CCM のチャンネル混ざり・暗部と明部でズレ比率が変わる現象が再現できず、実カメラとは別物の不自然な色になります。</li>
     </ul>
@@ -249,22 +255,22 @@ dl.faq{margin:0}dl.faq dt{font-weight:700;margin-top:16px}dl.faq dd{margin:4px 0
 
   <div class="card" id="gray-world">
     <h3>Gray-World 仮説（Buchsbaum, 1980）とは？ — RGB 数式と「単色背景動画」で暴走する証明</h3>
-    <p style="font-size:14.5px">論文の第5章（Figure 6）でも比較対象として登場する <strong>Gray-World（グレーワールド）仮説</strong> は、最も古典的な自動ホワイトバランス手法です。「<strong>自然な写真に含まれる様々な物体の色を画面全体で平均すると、だいたい無彩色のグレー（R = G = B）になるはず</strong>」という仮定を置きます。</p>
+    <p style="font-size:14.5px">論文の第5章（Figure 6）でも比較対象として登場する <strong>Gray-World（グレーワールド）仮説</strong> は、最も古典的な自動ホワイトバランス手法です。「<strong>自然な写真に含まれる様々な物体の色を画面全体で平均すると、だいたい無彩色のグレー（\(R = G = B\)）になるはず</strong>」という仮定を置きます。</p>
     <div class="mathbox">
-      【1. 観測モデル（各画素 (x, y)・各チャンネル c ∈ {R, G, B}）】<br>
-      &nbsp;&nbsp;I_c(x, y) = ρ_c(x, y) · L_c &nbsp;&nbsp;（ρ_c：物体の反射率、L_c：照明光の色）<br><br>
-      【2. 画面全体の平均（Gray-World 仮定：平均反射率 mean(ρ_R) ≈ mean(ρ_G) ≈ mean(ρ_B) ≈ k）】<br>
-      &nbsp;&nbsp;μ_R = (1/N) Σ I_R(x, y) ≈ k · L_R , &nbsp;&nbsp;μ_G = (1/N) Σ I_G(x, y) ≈ k · L_G , &nbsp;&nbsp;μ_B = (1/N) Σ I_B(x, y) ≈ k · L_B<br><br>
-      【3. ゲイン算出と対角スケーリング補正（目標グレー μ_gray = (μ_R + μ_G + μ_B) / 3）】<br>
-      &nbsp;&nbsp;g_R = μ_gray / μ_R , &nbsp;&nbsp;g_G = μ_gray / μ_G , &nbsp;&nbsp;g_B = μ_gray / μ_B<br>
-      &nbsp;&nbsp;[ R', G', B' ]ᵀ = diag(g_R, g_G, g_B) · [ R, G, B ]ᵀ = [ g_R·R, &nbsp;g_G·G, &nbsp;g_B·B ]ᵀ
+      <div class="math-lbl">1. 観測モデル（各画素 \((x, y)\)・各チャンネル \(c \in \{R, G, B\}\)）</div>
+      $$I_c(x, y) = \rho_c(x, y) \cdot L_c \qquad (\rho_c:\text{物体の反射率},\; L_c:\text{照明光の色})$$
+      <div class="math-lbl">2. 画面全体の平均（Gray-World 仮定：\(\overline{\rho}_R \approx \overline{\rho}_G \approx \overline{\rho}_B \approx k\)）</div>
+      $$\mu_R = \frac{1}{N}\sum_{x,y} I_R(x,y) \approx k L_R,\quad \mu_G = \frac{1}{N}\sum_{x,y} I_G(x,y) \approx k L_G,\quad \mu_B = \frac{1}{N}\sum_{x,y} I_B(x,y) \approx k L_B$$
+      <div class="math-lbl">3. ゲイン算出と対角スケーリング補正（目標グレー \(\mu_{\text{gray}} = \frac{\mu_R + \mu_G + \mu_B}{3}\)）</div>
+      $$g_R = \frac{\mu_{\text{gray}}}{\mu_R},\quad g_G = \frac{\mu_{\text{gray}}}{\mu_G},\quad g_B = \frac{\mu_{\text{gray}}}{\mu_B}$$
+      $$\begin{bmatrix} R' \\ G' \\ B' \end{bmatrix} = \begin{bmatrix} g_R & 0 & 0 \\ 0 & g_G & 0 \\ 0 & 0 & g_B \end{bmatrix} \begin{bmatrix} R \\ G \\ B \end{bmatrix} = \begin{bmatrix} g_R R \\ g_G G \\ g_B B \end{bmatrix}$$
     </div>
     <p style="font-size:14.5px"><strong>数値例（なぜ緑の芝生・単色テーブル・ベルトコンベアの動画で暴走するか）：</strong><br>
-    白い太陽光（<code>L = [1, 1, 1]</code>）の下で、画面の大部分を <strong>緑色の背景</strong> が占め、画面平均が <code>(μ_R, μ_G, μ_B) = (70, 140, 70)</code> になったとします。このとき <code>μ_gray = (70 + 140 + 70) / 3 = 93.3</code> となり、Gray-World は <code>g_R = 1.33, g_G = 0.67, g_B = 1.33</code> と計算してしまいます。</p>
+    白い太陽光（\(L = [1, 1, 1]\)）の下で、画面の大部分を <strong>緑色の背景</strong> が占め、画面平均が \((\mu_R, \mu_G, \mu_B) = (70, 140, 70)\) になったとします。このとき \(\mu_{\text{gray}} = (70 + 140 + 70)/3 = 93.3\) となり、Gray-World は \(g_R = 1.33,\; g_G = 0.67,\; g_B = 1.33\) と計算してしまいます。</p>
     <ul style="font-size:14.5px;margin-bottom:0">
-      <li><b>誤補正の結果：</b> 本来は補正不要（<code>[1, 1, 1]</code>）なのに、白い物体 <code>(200, 200, 200)</code> が <code>(255, 134, 255)</code> の <b>鮮やかなマゼンタ（ピンク紫）</b> に化けてしまう。</li>
-      <li><b>動画特有の「色揺れ（WB ドリフト）」：</b> 単色テーブルや芝生の上で人の手・ボール・小物・製品が出入りするたびに画面平均 <code>(μ_R, μ_G, μ_B)</code> が毎秒変わり、AWB が色温度をフラフラ動かし続ける。結果、同じ照明下でもフレームごとに色被りが変わり、色手がかりを使う物体分類・検出 AI が誤認識を起こす。</li>
-      <li><b>sRGB 後処理でも失敗する理由：</b> 論文の Figure 6 の通り、この 3×3 対角行列 <code>diag(g_R, g_G, g_B)</code> をすでに ISP 非線形処理が焼き付いた sRGB 画像に掛けても、CCM 混色やトーンカーブ・白飛びクリップを戻せないため、DNN の誤分類は解消されない。</li>
+      <li><b>誤補正の結果：</b> 本来は補正不要（\([1, 1, 1]\)）なのに、白い物体 \((200, 200, 200)\) が \((255, 134, 255)\) の <b>鮮やかなマゼンタ（ピンク紫）</b> に化けてしまう。</li>
+      <li><b>動画特有の「色揺れ（WB ドリフト）」：</b> 単色テーブルや芝生の上で人の手・ボール・小物・製品が出入りするたびに画面平均 \((\mu_R, \mu_G, \mu_B)\) が毎秒変わり、AWB が色温度をフラフラ動かし続ける。結果、同じ照明下でもフレームごとに色被りが変わり、色手がかりを使う物体分類・検出 AI が誤認識を起こす。</li>
+      <li><b>sRGB 後処理でも失敗する理由：</b> 論文の Figure 6 の通り、この 3×3 対角行列 \(\operatorname{diag}(g_R, g_G, g_B)\) をすでに ISP 非線形処理が焼き付いた sRGB 画像に掛けても、CCM 混色やトーンカーブ・白飛びクリップを戻せないため、DNN の誤分類は解消されない。</li>
     </ul>
   </div>
 </section>
@@ -312,12 +318,14 @@ dl.faq{margin:0}dl.faq dt{font-weight:700;margin-top:16px}dl.faq dd{margin:4px 0
   <p>第4章（4.1〜4.5）の核心は、<strong>「基準 sRGB 画像の色分布に近い 25 枚のカメラ現像例から、3×9 多項式変換行列を RBF 重み付き平均で合成する」</strong> 点にあります。</p>
 
   <div class="mathbox">
-    (式 1) 事前学習： arg min_M || M · φ(I_corr) − I_t ||_F ,   M ∈ ℝ³ˣ⁹<br>
-           φ([R, G, B]ᵀ) = [R, G, B, R·G, R·B, G·B, R², G², B²]ᵀ ∈ ℝ⁹<br><br>
-    (式 2) KNN 重み： α_j = exp(−d_j² / 2σ²) / Σ_k' exp(−d_k'² / 2σ²)   （k = 25, σ = 0.25）<br>
-    (式 3) 行列合成： M̂ = Σ_(j=1..25) α_j · M_s^(j)<br>
-    (式 4) 誤差合成： Î_t = M̂ · φ(I_in)
-  </div>
+      <div class="math-lbl">式 (1) 事前学習：3×9 非線形色変換行列 \(M_{t_{\text{corr}}\to t} \in \mathbb{R}^{3\times 9}\) の最小二乗推定</div>
+      $$\arg\min_{M_{t_{\text{corr}}\to t}} \left\| M_{t_{\text{corr}}\to t}\,\phi(I_{t_{\text{corr}}}) - I_t \right\|_F$$
+      $$\phi\!\left(\begin{bmatrix} R \\ G \\ B \end{bmatrix}\right) = \begin{bmatrix} R,\; G,\; B,\; RG,\; RB,\; GB,\; R^2,\; G^2,\; B^2 \end{bmatrix}^\top \in \mathbb{R}^9$$
+      <div class="math-lbl">式 (2) KNN 重み（RBF カーネル：\(k = 25,\; \sigma = 0.25\)）</div>
+      $$\alpha_j = \frac{\exp\!\left(-d_j^2 / 2\sigma^2\right)}{\sum_{k'=1}^{k} \exp\!\left(-d_{k'}^2 / 2\sigma^2\right)}, \qquad j \in \{1, \dots, k\}$$
+      <div class="math-lbl">式 (3)・(4) 変換行列の重み付き合成と誤 WB 画像の生成</div>
+      $$\hat{M}_{t_{\text{corr}}\to t} = \sum_{j=1}^{k} \alpha_j M_s^{(j)}, \qquad \hat{I}_t = \hat{M}_{t_{\text{corr}}\to t}\,\phi(I_{\text{in}})$$
+    </div>
 
   <pre class="code"># 第4章（式1〜式4）の概念実装：3×9 多項式カーネル φ(I) ＋ KNN (k=25, σ=0.25)
 import numpy as np

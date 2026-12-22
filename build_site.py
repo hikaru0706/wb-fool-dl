@@ -68,10 +68,10 @@ CHAPTERS = [
         "summary": "既存の Web 画像（sRGB）は元の RAW データを持たないため、カメラ ISP を再実行できない。そこで WB-sRGB（CVPR 2019）のデータ駆動フレームワークを反転し、入力 sRGB の色分布に近い学習例から 3×9 多項式変換行列を動的に合成する 5 ステップを提案する。",
         "points": [
             "<b>4.1 Dataset：</b> WB-sRGB データセットから <b>1,797 枚の基準 sRGB 画像</b> を採用。各画像に <b>5 色温度（2850K / 3800K / 5500K / 6500K / 7500K）× 2 ピクチャースタイル（Camera Standard / Adobe Standard）＝10 枚</b>、合計 <b>17,970 枚</b> の実カメラ現像ペアを用意。",
-            "<b>4.2 Color Mapping（式 1）：</b> RGB を 9 次元多項式カーネル <code>φ([R,G,B]ᵀ) = [R, G, B, RG, RB, GB, R², G², B²]ᵀ</code> へ写像し、Frobenius ノルム最小化 <code>arg min ||M·φ(I_corr) − I_t||_F</code> で各ペアの <b>3×9 非線形色変換行列 M</b> を事前計算（1 枚あたり 10 行列）。",
+            r"<b>4.2 Color Mapping（式 1）：</b> RGB を 9 次元多項式カーネル \(\phi([R,G,B]^\top) = [R, G, B, RG, RB, GB, R^2, G^2, B^2]^\top\) へ写像し、Frobenius ノルム最小化 \(\arg\min \|M\phi(I_{t_{\text{corr}}}) - I_t\|_F\) で各ペアの <b>3×9 非線形色変換行列 \(M\)</b> を事前計算（1 枚あたり 10 行列）。",
             "<b>4.3 Color Feature：</b> 物体内容ではなく「色分布」で類似画像を探すため、各基準画像から <b>RGB-uv 投影色ヒストグラム（m×m×3）</b> を抽出し、<b>PCA で 55 次元ベクトル</b> へ圧縮して保存。",
             "<b>4.4 KNN Retrieval：</b> 新規入力 sRGB 画像 <code>I_in</code> の 55 次元色特徴 <code>v</code> と学習データ間の <b>L2 距離</b> を計算し、色分布が最も近い <b>k = 25 枚</b> とその変換行列群を取得。",
-            "<b>4.5 Transformation Matrix（式 2〜4）：</b> 距離に応じた <b>RBF カーネル重み α_j（σ = 0.25）</b> で 25 個の行列を重み付き和 <code>M̂ = Σ α_j M_s^(j)</code> し、<code>Î_t = M̂ · φ(I_in)</code> でリアルな誤 WB 画像を生成。12MP 画像 10 枚生成の計算時間は <b>CPU 7.3 秒 / Titan X GPU 1.0 秒</b>。",
+            r"<b>4.5 Transformation Matrix（式 2〜4）：</b> 距離に応じた <b>RBF カーネル重み \(\alpha_j\)（\(\sigma = 0.25\)）</b> で 25 個の行列を重み付き和 \(\hat{M} = \sum_{j=1}^{k} \alpha_j M_s^{(j)}\) し、\(\hat{I}_t = \hat{M}\,\phi(I_{\text{in}})\) でリアルな誤 WB 画像を生成。12MP 画像 10 枚生成の計算時間は <b>CPU 7.3 秒 / Titan X GPU 1.0 秒</b>。",
         ],
     },
     {
@@ -173,6 +173,26 @@ def build():
     chap_html = "\n".join(chap_cards)
     faq_html = "".join(f"<dt>{E(q)}</dt><dd>{E(a)}</dd>" for q, a in FAQS)
 
+    math_gw = r'''<div class="mathbox">
+      <div class="math-lbl">1. 観測モデル（各画素 \((x, y)\)・各チャンネル \(c \in \{R, G, B\}\)）</div>
+      $$I_c(x, y) = \rho_c(x, y) \cdot L_c \qquad (\rho_c:\text{物体の反射率},\; L_c:\text{照明光の色})$$
+      <div class="math-lbl">2. 画面全体の平均（Gray-World 仮定：\(\overline{\rho}_R \approx \overline{\rho}_G \approx \overline{\rho}_B \approx k\)）</div>
+      $$\mu_R = \frac{1}{N}\sum_{x,y} I_R(x,y) \approx k L_R,\quad \mu_G = \frac{1}{N}\sum_{x,y} I_G(x,y) \approx k L_G,\quad \mu_B = \frac{1}{N}\sum_{x,y} I_B(x,y) \approx k L_B$$
+      <div class="math-lbl">3. ゲイン算出と対角スケーリング補正（目標グレー \(\mu_{\text{gray}} = \frac{\mu_R + \mu_G + \mu_B}{3}\)）</div>
+      $$g_R = \frac{\mu_{\text{gray}}}{\mu_R},\quad g_G = \frac{\mu_{\text{gray}}}{\mu_G},\quad g_B = \frac{\mu_{\text{gray}}}{\mu_B}$$
+      $$\begin{bmatrix} R' \\ G' \\ B' \end{bmatrix} = \begin{bmatrix} g_R & 0 & 0 \\ 0 & g_G & 0 \\ 0 & 0 & g_B \end{bmatrix} \begin{bmatrix} R \\ G \\ B \end{bmatrix} = \begin{bmatrix} g_R R \\ g_G G \\ g_B B \end{bmatrix}$$
+    </div>'''
+
+    math_method = r'''<div class="mathbox">
+      <div class="math-lbl">式 (1) 事前学習：3×9 非線形色変換行列 \(M_{t_{\text{corr}}\to t} \in \mathbb{R}^{3\times 9}\) の最小二乗推定</div>
+      $$\arg\min_{M_{t_{\text{corr}}\to t}} \left\| M_{t_{\text{corr}}\to t}\,\phi(I_{t_{\text{corr}}}) - I_t \right\|_F$$
+      $$\phi\!\left(\begin{bmatrix} R \\ G \\ B \end{bmatrix}\right) = \begin{bmatrix} R,\; G,\; B,\; RG,\; RB,\; GB,\; R^2,\; G^2,\; B^2 \end{bmatrix}^\top \in \mathbb{R}^9$$
+      <div class="math-lbl">式 (2) KNN 重み（RBF カーネル：\(k = 25,\; \sigma = 0.25\)）</div>
+      $$\alpha_j = \frac{\exp\!\left(-d_j^2 / 2\sigma^2\right)}{\sum_{k'=1}^{k} \exp\!\left(-d_{k'}^2 / 2\sigma^2\right)}, \qquad j \in \{1, \dots, k\}$$
+      <div class="math-lbl">式 (3)・(4) 変換行列の重み付き合成と誤 WB 画像の生成</div>
+      $$\hat{M}_{t_{\text{corr}}\to t} = \sum_{j=1}^{k} \alpha_j M_s^{(j)}, \qquad \hat{I}_t = \hat{M}_{t_{\text{corr}}\to t}\,\phi(I_{\text{in}})$$
+    </div>'''
+
     page = f'''<!doctype html>
 <html lang="ja">
 <head>
@@ -188,6 +208,9 @@ def build():
 <meta property="og:url" content="{BASE}">
 <meta property="og:image" content="{BASE}og.png">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{{delimiters:[{{left:'$$',right:'$$',display:true}},{{left:'\\\\(',right:'\\\\)',display:false}}],throwOnError:false}});"></script>
 <script type="application/ld+json">{json.dumps(ld_article, ensure_ascii=False)}</script>
 <script type="application/ld+json">{json.dumps(ld_faq, ensure_ascii=False)}</script>
 <style>
@@ -242,7 +265,10 @@ th{{font-size:12.5px;color:var(--sub);font-weight:700;background:var(--bg)}}
 td.num,th.num{{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}}
 tr.hl td{{background:var(--accent-soft);font-weight:700}}
 pre.code{{background:#161b22;color:#e6edf3;padding:15px 16px;border-radius:10px;overflow-x:auto;font-size:13px;line-height:1.65;margin:12px 0}}
-.mathbox{{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-family:"SFMono-Regular",Menlo,Consolas,monospace;font-size:13.5px;overflow-x:auto;margin:12px 0}}
+.mathbox{{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:16px 18px;font-size:15px;overflow-x:auto;margin:14px 0}}
+.mathbox .math-lbl{{font-size:13px;font-weight:700;color:var(--sub);margin:10px 0 4px}}
+.mathbox .math-lbl:first-child{{margin-top:0}}
+.mathbox .katex-display{{margin:.45em 0 .85em;overflow-x:auto;overflow-y:hidden}}
 /* Chapter walkthrough */
 .chap-nav{{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}}
 .chap-pill{{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--paper);border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:13px}}
@@ -379,7 +405,7 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
     </div>
     <div class="cbox warm">
       <h3>④ ガンマ補正（sRGB 曲線）</h3>
-      <p style="font-size:14px"><b>意味：</b>人間の目は暗い違いに敏感・明るい違いに鈍感なので、暗い側を伸ばし明るい側を縮めて記録するカーブ（約 x<sup>1/2.2</sup>）。<br><b>例え：</b>お小遣い 100 円→200 円は大きく感じるが 100 万円→100 万 100 円は気づかないのと同じ感覚圧縮。</p>
+      <p style="font-size:14px"><b>意味：</b>人間の目は暗い違いに敏感・明るい違いに鈍感なので、暗い側を伸ばし明るい側を縮めて記録するカーブ（約 \\(x^{{1/2.2}}\\)）。<br><b>例え：</b>お小遣い 100 円→200 円は大きく感じるが 100 万円→100 万 100 円は気づかないのと同じ感覚圧縮。</p>
     </div>
     <div class="cbox red">
       <h3>⑤ 飽和クリップ（白飛び・黒潰れ）</h3>
@@ -395,7 +421,7 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
     <h3>たった 2 つの数字で体感する「なぜ再現も逆変換もできないか」</h3>
     <p style="font-size:14.5px">同じ写真の中に、<strong>暗い赤（光量 0.2）</strong> と <strong>明るい赤（光量 0.8）</strong> の 2 点があり、カメラが AWB ミスで <strong>「赤を 2 倍」</strong> にしてしまったとします。</p>
     <ul style="font-size:14.5px;margin-bottom:8px">
-      <li><b>本物のカメラ内部（②ミス → ⑤クリップ → ④ガンマ）：</b> 暗い赤は <code>0.2 × 2 = 0.4</code> → ガンマ <code>0.4^(1/2.2) ≈ 0.66</code>（値 168）。明るい赤は <code>0.8 × 2 = 1.6</code> → <b>上限 1.0 でクリップ（白飛び！）</b> → ガンマ <code>1.00</code>（値 255）。さらに CCM で赤のミスが緑・青にも混ざり、S 字カーブで中間調も曲がります。</li>
+      <li><b>本物のカメラ内部（②ミス → ⑤クリップ → ④ガンマ）：</b> 暗い赤は \\(0.2 \\times 2 = 0.4\\) → ガンマ \\(0.4^{{1/2.2}} \\approx 0.66\\)（値 168）。明るい赤は \\(0.8 \\times 2 = 1.6\\) → <b>上限 1.0 でクリップ（白飛び！）</b> → ガンマ \\(1.00\\)（値 255）。さらに CCM で赤のミスが緑・青にも混ざり、S 字カーブで中間調も曲がります。</li>
       <li><b>なぜ「逆変換（割り算）」で戻せないか：</b> 255 に張り付いた明るい赤を後から <code>÷2</code> しても <code>128</code> のベタ塗りになるだけ。元々 0.6 だった場所も 0.8 だった場所も全部 255 に潰れているため、元の階調は永遠に戻りません。</li>
       <li><b>なぜ「線形スケーリング（単純な掛け算）」で再現できないか：</b> 正しく撮れた sRGB 画像（すでにガンマ適用済みの 0.48 と 0.90）へ単純に定数倍しても、S 字カーブの曲がり・CCM のチャンネル混ざり・暗部と明部でズレ比率が変わる現象が再現できず、実カメラとは別物の不自然な色になります。</li>
     </ul>
@@ -419,22 +445,14 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
 
   <div class="card" id="gray-world">
     <h3>Gray-World 仮説（Buchsbaum, 1980）とは？ — RGB 数式と「単色背景動画」で暴走する証明</h3>
-    <p style="font-size:14.5px">論文の第5章（Figure 6）でも比較対象として登場する <strong>Gray-World（グレーワールド）仮説</strong> は、最も古典的な自動ホワイトバランス手法です。「<strong>自然な写真に含まれる様々な物体の色を画面全体で平均すると、だいたい無彩色のグレー（R = G = B）になるはず</strong>」という仮定を置きます。</p>
-    <div class="mathbox">
-      【1. 観測モデル（各画素 (x, y)・各チャンネル c ∈ {{R, G, B}}）】<br>
-      &nbsp;&nbsp;I_c(x, y) = ρ_c(x, y) · L_c &nbsp;&nbsp;（ρ_c：物体の反射率、L_c：照明光の色）<br><br>
-      【2. 画面全体の平均（Gray-World 仮定：平均反射率 mean(ρ_R) ≈ mean(ρ_G) ≈ mean(ρ_B) ≈ k）】<br>
-      &nbsp;&nbsp;μ_R = (1/N) Σ I_R(x, y) ≈ k · L_R , &nbsp;&nbsp;μ_G = (1/N) Σ I_G(x, y) ≈ k · L_G , &nbsp;&nbsp;μ_B = (1/N) Σ I_B(x, y) ≈ k · L_B<br><br>
-      【3. ゲイン算出と対角スケーリング補正（目標グレー μ_gray = (μ_R + μ_G + μ_B) / 3）】<br>
-      &nbsp;&nbsp;g_R = μ_gray / μ_R , &nbsp;&nbsp;g_G = μ_gray / μ_G , &nbsp;&nbsp;g_B = μ_gray / μ_B<br>
-      &nbsp;&nbsp;[ R', G', B' ]ᵀ = diag(g_R, g_G, g_B) · [ R, G, B ]ᵀ = [ g_R·R, &nbsp;g_G·G, &nbsp;g_B·B ]ᵀ
-    </div>
+    <p style="font-size:14.5px">論文の第5章（Figure 6）でも比較対象として登場する <strong>Gray-World（グレーワールド）仮説</strong> は、最も古典的な自動ホワイトバランス手法です。「<strong>自然な写真に含まれる様々な物体の色を画面全体で平均すると、だいたい無彩色のグレー（\\(R = G = B\\)）になるはず</strong>」という仮定を置きます。</p>
+    {math_gw}
     <p style="font-size:14.5px"><strong>数値例（なぜ緑の芝生・単色テーブル・ベルトコンベアの動画で暴走するか）：</strong><br>
-    白い太陽光（<code>L = [1, 1, 1]</code>）の下で、画面の大部分を <strong>緑色の背景</strong> が占め、画面平均が <code>(μ_R, μ_G, μ_B) = (70, 140, 70)</code> になったとします。このとき <code>μ_gray = (70 + 140 + 70) / 3 = 93.3</code> となり、Gray-World は <code>g_R = 1.33, g_G = 0.67, g_B = 1.33</code> と計算してしまいます。</p>
+    白い太陽光（\\(L = [1, 1, 1]\\)）の下で、画面の大部分を <strong>緑色の背景</strong> が占め、画面平均が \\((\\mu_R, \\mu_G, \\mu_B) = (70, 140, 70)\\) になったとします。このとき \\(\\mu_{{\\text{{gray}}}} = (70 + 140 + 70)/3 = 93.3\\) となり、Gray-World は \\(g_R = 1.33,\\; g_G = 0.67,\\; g_B = 1.33\\) と計算してしまいます。</p>
     <ul style="font-size:14.5px;margin-bottom:0">
-      <li><b>誤補正の結果：</b> 本来は補正不要（<code>[1, 1, 1]</code>）なのに、白い物体 <code>(200, 200, 200)</code> が <code>(255, 134, 255)</code> の <b>鮮やかなマゼンタ（ピンク紫）</b> に化けてしまう。</li>
-      <li><b>動画特有の「色揺れ（WB ドリフト）」：</b> 単色テーブルや芝生の上で人の手・ボール・小物・製品が出入りするたびに画面平均 <code>(μ_R, μ_G, μ_B)</code> が毎秒変わり、AWB が色温度をフラフラ動かし続ける。結果、同じ照明下でもフレームごとに色被りが変わり、色手がかりを使う物体分類・検出 AI が誤認識を起こす。</li>
-      <li><b>sRGB 後処理でも失敗する理由：</b> 論文の Figure 6 の通り、この 3×3 対角行列 <code>diag(g_R, g_G, g_B)</code> をすでに ISP 非線形処理が焼き付いた sRGB 画像に掛けても、CCM 混色やトーンカーブ・白飛びクリップを戻せないため、DNN の誤分類は解消されない。</li>
+      <li><b>誤補正の結果：</b> 本来は補正不要（\\([1, 1, 1]\\)）なのに、白い物体 \\((200, 200, 200)\\) が \\((255, 134, 255)\\) の <b>鮮やかなマゼンタ（ピンク紫）</b> に化けてしまう。</li>
+      <li><b>動画特有の「色揺れ（WB ドリフト）」：</b> 単色テーブルや芝生の上で人の手・ボール・小物・製品が出入りするたびに画面平均 \\((\\mu_R, \\mu_G, \\mu_B)\\) が毎秒変わり、AWB が色温度をフラフラ動かし続ける。結果、同じ照明下でもフレームごとに色被りが変わり、色手がかりを使う物体分類・検出 AI が誤認識を起こす。</li>
+      <li><b>sRGB 後処理でも失敗する理由：</b> 論文の Figure 6 の通り、この 3×3 対角行列 \\(\\operatorname{{diag}}(g_R, g_G, g_B)\\) をすでに ISP 非線形処理が焼き付いた sRGB 画像に掛けても、CCM 混色やトーンカーブ・白飛びクリップを戻せないため、DNN の誤分類は解消されない。</li>
     </ul>
   </div>
 </section>
@@ -481,13 +499,7 @@ dl.faq{{margin:0}}dl.faq dt{{font-weight:700;margin-top:16px}}dl.faq dd{{margin:
   <h2><span class="no">04</span>第4章の数式とアルゴリズム実装（式 1〜4・3×9 多項式カーネル＋KNN）</h2>
   <p>第4章（4.1〜4.5）の核心は、<strong>「基準 sRGB 画像の色分布に近い 25 枚のカメラ現像例から、3×9 多項式変換行列を RBF 重み付き平均で合成する」</strong> 点にあります。</p>
 
-  <div class="mathbox">
-    (式 1) 事前学習： arg min_M || M · φ(I_corr) − I_t ||_F ,   M ∈ ℝ³ˣ⁹<br>
-           φ([R, G, B]ᵀ) = [R, G, B, R·G, R·B, G·B, R², G², B²]ᵀ ∈ ℝ⁹<br><br>
-    (式 2) KNN 重み： α_j = exp(−d_j² / 2σ²) / Σ_k' exp(−d_k'² / 2σ²)   （k = 25, σ = 0.25）<br>
-    (式 3) 行列合成： M̂ = Σ_(j=1..25) α_j · M_s^(j)<br>
-    (式 4) 誤差合成： Î_t = M̂ · φ(I_in)
-  </div>
+  {math_method}
 
   <pre class="code"># 第4章（式1〜式4）の概念実装：3×9 多項式カーネル φ(I) ＋ KNN (k=25, σ=0.25)
 import numpy as np
